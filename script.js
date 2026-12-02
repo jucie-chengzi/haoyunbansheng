@@ -11790,6 +11790,173 @@ function renderStatsPage() {
   const hint = $('statsRangeHint');
   if (hint) hint.textContent = '统计范围：' + range.label + '（' + range.start + ' 至 ' + range.end + '）';
 }
+// ★ 新增：统计客户明细弹窗
+function openStatsClientDetail() {
+  const range = getStatsRange();
+  const todos = getTodos();
+  const completedList = getCompleted();
+  const cancelledList = getCancelled();
+  const discardedList = getDiscarded();
+
+  const clientMap = {};
+  
+  const processItem = (item) => {
+    const dl = item.deadline || item.orderDate || '';
+    const compDate = item.completedDate || '';
+    const dlMonth = dl.substring(0, 7);
+    const compMonth = compDate.substring(0, 7);
+    
+    let targetDate = dl; 
+    if (item.completedDate && compMonth && dlMonth && compMonth < dlMonth) {
+      targetDate = compDate;
+    }
+
+    if (!isInRange(targetDate, range.start, range.end)) return;
+    
+    const id = (item.clientId || '').trim();
+    if (!id) return;
+    if (!clientMap[id]) {
+      clientMap[id] = { id, orderCount: 0 };
+    }
+    clientMap[id].orderCount++;
+  };
+
+  todos.forEach(processItem);
+  completedList.forEach(processItem);
+  cancelledList.forEach(processItem);
+  discardedList.forEach(processItem);
+
+  const clientKeys = Object.keys(clientMap);
+  const masters = getMasterList();
+
+  let rowsHtml = '';
+  if (clientKeys.length === 0) {
+    rowsHtml = '<p style="color:var(--ink-soft);font-size:13px;margin:10px 0;text-align:center;">该范围内没有客户记录。</p>';
+  } else {
+    rowsHtml = clientKeys.map(id => {
+      const m = masters.find(x => x.clientId === id) || {};
+      const name = m.clientName || id || '未知单主';
+      const contact = m.contact ? formatContactFull(m.contactType, m.contact) : '—';
+      const cnt = clientMap[id].orderCount;
+      
+      return `
+        <div class="info-row" style="padding: 10px 0; border-bottom: 1px dashed var(--line-soft); align-items: flex-start;">
+          <div style="flex:1;">
+            <div style="font-weight:600; font-size:14px; color:var(--ink);">${escapeHtml(name)}</div>
+            <div style="font-size:12px; color:var(--ink-soft); margin-top:4px;">ID: ${escapeHtml(id)} &nbsp;|&nbsp; 联系: ${escapeHtml(contact)}</div>
+          </div>
+          <div style="flex:0 0 60px; text-align:right; font-weight:600; color:#2b7fff;">
+            ${cnt} 单
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  $('modalRoot').innerHTML = `
+    <div class="modal-overlay" onclick="if(event.target===this)closeModal()">
+      <div class="modal" onclick="event.stopPropagation()">
+        <div class="modal-head">
+          <h3>统计客户明细</h3>
+          <button class="icon-btn" onclick="closeModal()">×</button>
+        </div>
+        <div class="modal-body">
+          <p style="font-size:12px;color:var(--ink-soft);margin:4px 0 12px;">
+            ${escapeHtml(range.label)}（${escapeHtml(range.start)} 至 ${escapeHtml(range.end)}）
+          </p>
+          <div>${rowsHtml}</div>
+          <div class="actions" style="justify-content:flex-end;margin-top:18px;">
+            <button class="action-btn" onclick="closeModal()">关闭</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+// ★ 新增：统计订单明细弹窗
+function openStatsOrderDetail() {
+  const range = getStatsRange();
+  const results = [];
+
+  const processItem = (item, type) => {
+    const dl = item.deadline || item.orderDate || '';
+    const compDate = item.completedDate || '';
+    const dlMonth = dl.substring(0, 7);
+    const compMonth = compDate.substring(0, 7);
+    
+    let targetDate = dl; 
+    if (item.completedDate && compMonth && dlMonth && compMonth < dlMonth) {
+      targetDate = compDate;
+    }
+
+    if (!isInRange(targetDate, range.start, range.end)) return;
+    results.push({ data: item, type, targetDate });
+  };
+
+  getTodos().forEach(t => processItem(t, t.isPlaceholder ? 'placeholder' : (t.status === 'pending' ? 'pending' : 'active')));
+  getCompleted().forEach(c => processItem(c, 'completed'));
+  getCancelled().forEach(c => processItem(c, 'cancelled'));
+  getDiscarded().forEach(c => processItem(c, 'discarded'));
+
+  results.sort((a, b) => (b.targetDate || '').localeCompare(a.targetDate || ''));
+
+  let rowsHtml = '';
+  if (results.length === 0) {
+    rowsHtml = '<p style="color:var(--ink-soft);font-size:13px;margin:10px 0;text-align:center;">该范围内没有订单记录。</p>';
+  } else {
+    rowsHtml = results.map(r => {
+      const d = r.data;
+      let statusLabel = '', statusColor = '';
+      if (r.type === 'active') { statusLabel = '待完成'; statusColor = '#2b7fff'; }
+      else if (r.type === 'pending') { statusLabel = '待结'; statusColor = '#d35400'; }
+      else if (r.type === 'placeholder') { statusLabel = '待开单'; statusColor = '#2b7fff'; }
+      else if (r.type === 'completed') { statusLabel = '已结单'; statusColor = '#2e7d32'; }
+      else if (r.type === 'cancelled') { statusLabel = '已撤单'; statusColor = '#c0392b'; }
+      else if (r.type === 'discarded') { statusLabel = '已废稿'; statusColor = '#8a6d3b'; }
+
+      const title = d.clientName || d.clientId || '未命名';
+      
+      // 尝试获取金额
+      let amount = 0;
+      if (r.type === 'completed') amount = d.totalReceived || 0;
+      else if (r.type === 'cancelled' || r.type === 'discarded') amount = d.feeAmount || 0;
+      else amount = d.payable || 0;
+
+      return `
+        <div class="info-row" style="padding: 10px 0; border-bottom: 1px dashed var(--line-soft); align-items: flex-start;">
+          <div style="flex:1;">
+            <div style="font-weight:600; font-size:14px; color:var(--ink);">
+              ${escapeHtml(title)} <span style="font-size:11px;color:var(--ink-soft);font-weight:400;margin-left:6px;">${escapeHtml(r.targetDate)}</span>
+            </div>
+            <div style="font-size:12px; color:var(--ink-soft); margin-top:4px;">${escapeHtml(d.orderNo || '无编号')}</div>
+          </div>
+          <div style="flex:0 0 80px; text-align:right;">
+            <div style="font-weight:700; color:${statusColor}; font-size:12px;">${statusLabel}</div>
+            <div style="font-size:13px; color:var(--ink); margin-top:2px;">${fmt(amount)}</div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  $('modalRoot').innerHTML = `
+    <div class="modal-overlay" onclick="if(event.target===this)closeModal()">
+      <div class="modal" onclick="event.stopPropagation()">
+        <div class="modal-head">
+          <h3>统计订单明细</h3>
+          <button class="icon-btn" onclick="closeModal()">×</button>
+        </div>
+        <div class="modal-body">
+          <p style="font-size:12px;color:var(--ink-soft);margin:4px 0 12px;">
+            ${escapeHtml(range.label)}（${escapeHtml(range.start)} 至 ${escapeHtml(range.end)}）
+          </p>
+          <div style="max-height: 55vh; overflow-y: auto; padding-right: 4px;">${rowsHtml}</div>
+          <div class="actions" style="justify-content:flex-end;margin-top:18px;">
+            <button class="action-btn" onclick="closeModal()">关闭</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
 
 
 /* ═══════════════════════════════════════════════════════
