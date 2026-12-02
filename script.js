@@ -11201,7 +11201,8 @@ function buildSchedDateMap() {
 
   // 2. 已结单（放到完成列表里）
   getCompleted().forEach(function (c) {
-    const date = c.completedDate; // ★ 核心修改：改为放在实际操作结单的日期上
+    // ★ 强制读取实际结单日
+    const date = c.completedDate; 
     if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
     ensure(date);
     map[date].completed.push(c);
