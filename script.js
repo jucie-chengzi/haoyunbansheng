@@ -8718,15 +8718,53 @@ async function confirmFinalSettle() {
     t.receiptImage = finalReceiptRef; 
   }
 
-  removeFlowsByTodoIdAndType(t.id, 'prepaid');
-  removeFlowsByTodoIdAndType(t.id, 'dispatch');
+   // ==========================================
+  // ★ 核心改造：财务流水跨月拆分逻辑
+  // ==========================================
+  const orderMonth = (t.orderDate || '').substring(0, 7);
+  const settleMonth = today.substring(0, 7);
+  const isCrossMonth = orderMonth && settleMonth && orderMonth !== settleMonth;
+
+  // 获取这个订单之前所有的流水
+  let allFlows = getFlows();
+  const thisOrderFlows = allFlows.filter(f => f.todoId === t.id);
+  const hasPrepaid = thisOrderFlows.some(f => f.type === 'prepaid' || f.type === 'dispatch');
+
+  // 默认清理掉之前的 final 流水（防止重复）
   removeFlowsByTodoIdAndType(t.id, 'final');
 
   if (s.totalReceived > 0) {
-    addFlow('final', s.totalReceived, '实收（预付款+尾款） · ' + (t.clientName || '未命名'), today, {
-      todoId: t.id,
-      completedId: completed.id,
-    });
+    if (isCrossMonth && hasPrepaid) {
+      // 跨月且之前有过预付记录
+      if (s.finalAmount <= 0) {
+        // 情况A：预付全款，结单无尾款。直接把原预付款改成“实收（全款）”，日期不变
+        allFlows = getFlows();
+        let changed = false;
+        allFlows.forEach(f => {
+          if (f.todoId === t.id && (f.type === 'prepaid' || f.type === 'dispatch')) {
+            f.type = 'final';
+            f.note = '实收（全款） · ' + (t.clientName || '未命名');
+            changed = true;
+          }
+        });
+        if (changed) setFlows(allFlows);
+      } else {
+        // 情况B：预付了部分，结单收尾款。预付款保留在原来的月份，尾款记在结单日。
+        // 之前的预付流水我们不去动它，只新增一条尾款流水。
+        addFlow('final', s.finalAmount, '尾款（结单） · ' + (t.clientName || '未命名'), today, {
+          todoId: t.id,
+          completedId: completed.id,
+        });
+      }
+    } else {
+      // 未跨月（或没有预付款记录）：保持原有的“合并成一条总实收”逻辑
+      removeFlowsByTodoIdAndType(t.id, 'prepaid');
+      removeFlowsByTodoIdAndType(t.id, 'dispatch');
+      addFlow('final', s.totalReceived, '实收（预付款+尾款） · ' + (t.clientName || '未命名'), today, {
+        todoId: t.id,
+        completedId: completed.id,
+      });
+    }
   } else if (s.totalReceived < 0) {
     addFlow('refund', Math.abs(s.totalReceived), '结单退款 · ' + (t.clientName || '未命名'), today, {
       todoId: t.id,
@@ -11147,20 +11185,26 @@ function schedGoToday() {
 
 function buildSchedDateMap() {
   const map = {};
-  const todos = getSortedTodos();
 
-  todos.forEach(function (t) {
+  function ensure(date) {
+    if (!map[date]) map[date] = { deadlines: [], starts: [], completed: [] };
+  }
+
+  // 1. 待办订单
+  getSortedTodos().forEach(function (t) {
     const date = t.deadline;
-    if (!date) return;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    ensure(date);
+    if (t.isPlaceholder) map[date].starts.push(t);
+    else map[date].deadlines.push(t);
+  });
 
-    if (!map[date]) map[date] = { deadlines: [], starts: [] };
-
-    if (t.isPlaceholder) {
-      map[date].starts.push(t);
-    } else {
-      map[date].deadlines.push(t);
-    }
+  // 2. 已结单（放到完成列表里）
+  getCompleted().forEach(function (c) {
+    const date = c.deadline; // 放在原本的截稿日上
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    ensure(date);
+    map[date].completed.push(c);
   });
 
   return map;
@@ -11192,15 +11236,17 @@ function renderSchedule() {
   }
 
   /* 1 ~ 本月天数 */
+    /* 1 ~ 本月天数 */
   for (let d = 1; d <= daysInMonth; d++) {
     const dateStr = year + '-'
       + String(month + 1).padStart(2, '0') + '-'
       + String(d).padStart(2, '0');
 
-    const info = dateMap[dateStr] || { deadlines: [], starts: [] };
+    const info = dateMap[dateStr] || { deadlines: [], starts: [], completed: [] };
     const dlCount = info.deadlines.length;
     const stCount = info.starts.length;
-    const total = dlCount + stCount;
+    const compCount = info.completed.length;
+    const total = dlCount + stCount + compCount;
     const hasMark = total > 0;
 
     const wd = new Date(year, month, d).getDay();
@@ -11222,10 +11268,17 @@ function renderSchedule() {
       marksHtml = '<span class="sched-mark is-placeholder"></span>';
     }
 
-    /* 数量角标：>1 才显示 */
-    const countHtml = total > 1
-      ? '<span class="sched-count">' + total + '</span>'
+    /* 数量角标：>1 才显示（只算未完成的待办数） */
+    const pendingTotal = dlCount + stCount;
+    const countHtml = pendingTotal > 1
+      ? '<span class="sched-count">' + pendingTotal + '</span>'
       : '';
+
+    /* ★ 新增：右下角绿色已结单数量 */
+    let compHtml = '';
+    if (compCount > 0) {
+      compHtml = '<div class="sched-completed-badge">' + compCount + '</div>';
+    }
 
     const clickAttr = hasMark
       ? ' onclick="openSchedDayPanel(\'' + dateStr + '\')"'
@@ -11235,6 +11288,7 @@ function renderSchedule() {
       + countHtml
       + '<div class="sched-date-num">' + d + '</div>'
       + '<div class="sched-marks">' + marksHtml + '</div>'
+      + compHtml
       + '</div>';
   }
 
@@ -11256,47 +11310,25 @@ function renderSchedule() {
    ═══════════════════════════════════════════════════════ */
 
 /* 本月订单数（按接单日期去重，含所有类型） */
+/* 本月订单数（按截稿日期去重，含所有类型） */
 function countMonthOrders() {
-  const prefix = __schedYear + '-'
-    + String(__schedMonth + 1).padStart(2, '0') + '-';
-
+  const prefix = __schedYear + '-' + String(__schedMonth + 1).padStart(2, '0') + '-';
   const seen = {};
   let count = 0;
 
-  getTodos().forEach(t => {
-    if (!t.orderDate) return;
-    if (t.orderDate.indexOf(prefix) !== 0) return;
-    if (seen[t.id]) return;
-    seen[t.id] = true;
-    count++;
-  });
-
-  getCompleted().forEach(c => {
-    if (!c.orderDate) return;
-    if (c.orderDate.indexOf(prefix) !== 0) return;
-    const key = c.todoId || c.id;
+  const checkDate = (item, keyPrefix) => {
+    const date = item.deadline || item.orderDate || ''; // ★ 优先以截稿日算月份
+    if (!date || date.indexOf(prefix) !== 0) return;
+    const key = keyPrefix + (item.todoId || item.id);
     if (seen[key]) return;
     seen[key] = true;
     count++;
-  });
+  };
 
-  getCancelled().forEach(c => {
-    if (!c.orderDate) return;
-    if (c.orderDate.indexOf(prefix) !== 0) return;
-    const key = c.todoId || c.id;
-    if (seen[key]) return;
-    seen[key] = true;
-    count++;
-  });
-
-  getDiscarded().forEach(c => {
-    if (!c.orderDate) return;
-    if (c.orderDate.indexOf(prefix) !== 0) return;
-    const key = c.todoId || c.id;
-    if (seen[key]) return;
-    seen[key] = true;
-    count++;
-  });
+  getTodos().forEach(t => checkDate(t, 'todo_'));
+  getCompleted().forEach(c => checkDate(c, 'comp_'));
+  getCancelled().forEach(c => checkDate(c, 'canc_'));
+  getDiscarded().forEach(c => checkDate(c, 'disc_'));
 
   return count;
 }
@@ -11381,39 +11413,50 @@ function openSchedDayPanel(dateStr) {
   var wd = weekdays[new Date(y, m, d).getDay()];
 
   var dateMap = buildSchedDateMap();
-  var info = dateMap[dateStr] || { deadlines: [], starts: [] };
+  var info = dateMap[dateStr] || { deadlines: [], starts: [], completed: [] };
 
   /* 构造列表 HTML */
   var bodyHtml = '';
-  if (!info.deadlines.length && !info.starts.length) {
+  if (!info.deadlines.length && !info.starts.length && !info.completed.length) {
     bodyHtml = '<div class="sched-day-empty">这一天没有截稿或开单安排</div>';
   } else {
     var all = [];
     info.deadlines.forEach(function (t) { all.push({ todo: t, kind: 'deadline' }); });
     info.starts.forEach(function (t)    { all.push({ todo: t, kind: 'start' }); });
+    info.completed.forEach(function (c) { all.push({ todo: c, kind: 'completed' }); }); // ★ 新增了已结单
 
     bodyHtml = all.map(function (entry) {
       var t = entry.todo;
       var isPlaceholder = !!t.isPlaceholder;
+      var isCompleted = entry.kind === 'completed'; // ★ 判断是不是已结单
+      
       var total = (t.items || []).length;
       var done  = (t.items || []).filter(function (x) { return x.done; }).length;
 
       var progressHtml = isPlaceholder
         ? '<span class="todo-card-progress placeholder">待开单</span>'
-        : '<span class="todo-card-progress">完成进度 '
-          + '<span class="done">' + done + '</span>'
-          + '<span class="slash">/</span>'
-          + '<span class="total">' + total + '</span></span>';
+        : (isCompleted 
+            ? '<span class="todo-card-progress" style="color:#2e7d32;">已完成</span>'
+            : '<span class="todo-card-progress">完成进度 '
+              + '<span class="done">' + done + '</span>'
+              + '<span class="slash">/</span>'
+              + '<span class="total">' + total + '</span></span>');
 
       var tagHtml = isPlaceholder
         ? '<span class="sched-day-card-tag is-placeholder">开单</span>'
-        : '<span class="sched-day-card-tag is-deadline">截稿</span>';
+        : (isCompleted
+            ? '<span class="sched-day-card-tag" style="background:rgba(46,125,50,0.1); color:#2e7d32;">已结</span>'
+            : '<span class="sched-day-card-tag is-deadline">截稿</span>');
 
-      var titleText = formatTodoTitle(t);
+      var titleText = isCompleted ? (t.clientName || '未命名') + ' 的订单' : formatTodoTitle(t);
+
+      var onclickAttr = isCompleted 
+        ? '' 
+        : ' onclick="gotoTodoFromSched(\'' + escapeAttr(t.id) + '\')"'; // 已结单不跳转
 
       return '<div class="todo-card' + (isPlaceholder ? ' is-placeholder' : '') + '"'
-        + ' style="cursor:pointer;margin-bottom:10px;"'
-        + ' onclick="gotoTodoFromSched(\'' + escapeAttr(t.id) + '\')">'
+        + ' style="cursor:' + (isCompleted ? 'default' : 'pointer') + ';margin-bottom:10px;"'
+        + onclickAttr + '>'
         + '<div class="todo-card-body">'
         +   '<div class="todo-card-title">' + escapeHtml(titleText) + '</div>'
         +   '<div class="todo-card-meta">'
@@ -11654,7 +11697,7 @@ function renderStatsPage() {
   const cancelledList = getCancelled();
   const discardedList = getDiscarded();
 
-  /* 汇总实收 / 退款 / 支出 */
+  // 1. 金额相关（基于实际发生的流水日期）
   let income = 0;
   let refund = 0;
   let expense = 0;
@@ -11666,10 +11709,13 @@ function renderStatsPage() {
     else income += amt;
   });
 
-  /* 待结：所有未清订单的尾款 */
+  // 2. 待结（基于未结清订单的截稿日）
   let pending = 0;
   todos.forEach(t => {
     if (t.isPlaceholder) return;
+    const targetDate = t.deadline || t.orderDate || ''; // 按截稿日归属
+    if (!isInRange(targetDate, range.start, range.end)) return;
+
     if (t.status === 'pending') {
       pending += Number(t.pendingAmount) || 0;
     } else {
@@ -11679,20 +11725,37 @@ function renderStatsPage() {
 
   const balance = income - refund - expense;
 
-  /* 客户去重 */
+  // 3. 客户与订单（基于截稿日）
   const clientSet = {};
-  todos.forEach(t => { const id = (t.clientId || '').trim(); if (id) clientSet[id] = true; });
-  completedList.forEach(c => { const id = (c.clientId || '').trim(); if (id) clientSet[id] = true; });
-  cancelledList.forEach(c => { const id = (c.clientId || '').trim(); if (id) clientSet[id] = true; });
-  discardedList.forEach(c => { const id = (c.clientId || '').trim(); if (id) clientSet[id] = true; });
+  let orderCount = 0;
+
+  const processItem = (item) => {
+    const targetDate = item.deadline || item.orderDate || '';
+    if (!isInRange(targetDate, range.start, range.end)) return;
+    const id = (item.clientId || '').trim();
+    if (id) clientSet[id] = true;
+    orderCount++;
+  };
+
+  todos.forEach(processItem);
+  completedList.forEach(processItem);
+  cancelledList.forEach(processItem);
+  discardedList.forEach(processItem);
+
   const clientCount = Object.keys(clientSet).length;
 
-  const orderCount = todos.length + completedList.length + cancelledList.length + discardedList.length;
+  // 4. 撤单 / 废稿（基于操作日）
+  let cancelCount = 0;
+  let discardCount = 0;
 
-  const cancelCount = cancelledList.length;
-  const discardCount = discardedList.length;
+  cancelledList.forEach(c => {
+    if (isInRange(c.cancelledDate, range.start, range.end)) cancelCount++;
+  });
+  discardedList.forEach(c => {
+    if (isInRange(c.discardedDate, range.start, range.end)) discardCount++;
+  });
 
-  /* 写进 DOM */
+  // 5. 写入 DOM
   if ($('statsBalance')) $('statsBalance').textContent = fmt(balance);
   if ($('statsIncome'))  $('statsIncome').textContent  = fmt(income);
   if ($('statsPending')) $('statsPending').textContent = fmt(pending);
