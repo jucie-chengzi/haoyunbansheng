@@ -8718,46 +8718,46 @@ async function confirmFinalSettle() {
     t.receiptImage = finalReceiptRef; 
   }
 
-   // ==========================================
-  // ★ 核心改造：财务流水跨月拆分逻辑
   // ==========================================
-  const orderMonth = (t.orderDate || '').substring(0, 7);
-  const settleMonth = today.substring(0, 7);
-  const isCrossMonth = orderMonth && settleMonth && orderMonth !== settleMonth;
-
-  // 获取这个订单之前所有的流水
+  // ★ 核心改造：财务流水按【实际月份】判定逻辑
+  // ==========================================
+  const settleMonth = today.substring(0, 7); // 结单所在的月份 YYYY-MM
   let allFlows = getFlows();
-  const thisOrderFlows = allFlows.filter(f => f.todoId === t.id);
-  const hasPrepaid = thisOrderFlows.some(f => f.type === 'prepaid' || f.type === 'dispatch');
+  
+  // 找出这个订单之前所有的预付款和排单费流水
+  const prepaidFlows = allFlows.filter(f => f.todoId === t.id && (f.type === 'prepaid' || f.type === 'dispatch'));
+  const hasPrepaid = prepaidFlows.length > 0;
+  
+  // 判断预付款和结单是否在同一个月（取第一笔预付款的月份）
+  const prepaidMonth = hasPrepaid ? (prepaidFlows[0].date || '').substring(0, 7) : '';
+  const isSameMonth = (prepaidMonth === settleMonth);
 
-  // 默认清理掉之前的 final 流水（防止重复）
+  // 先清理掉可能残留的旧 final 流水（防止重复结单遗留）
   removeFlowsByTodoIdAndType(t.id, 'final');
 
   if (s.totalReceived > 0) {
-    if (isCrossMonth && hasPrepaid) {
-      // 跨月且之前有过预付记录
+    if (hasPrepaid && !isSameMonth) {
+      // 【跨月结单】
       if (s.finalAmount <= 0) {
-        // 情况A：预付全款，结单无尾款。直接把原预付款改成“实收（全款）”，日期不变
-        allFlows = getFlows();
+        // 情况A：预付全款。修改原有记录名称，日期不变
         let changed = false;
         allFlows.forEach(f => {
           if (f.todoId === t.id && (f.type === 'prepaid' || f.type === 'dispatch')) {
-            f.type = 'final';
+            f.type = 'final'; // 变更类型
             f.note = '实收（全款） · ' + (t.clientName || '未命名');
             changed = true;
           }
         });
         if (changed) setFlows(allFlows);
       } else {
-        // 情况B：预付了部分，结单收尾款。预付款保留在原来的月份，尾款记在结单日。
-        // 之前的预付流水我们不去动它，只新增一条尾款流水。
+        // 情况B：付了部分定金。原来的预付款原封不动，只新增尾款流水，记在结单日
         addFlow('final', s.finalAmount, '尾款（结单） · ' + (t.clientName || '未命名'), today, {
           todoId: t.id,
           completedId: completed.id,
         });
       }
     } else {
-      // 未跨月（或没有预付款记录）：保持原有的“合并成一条总实收”逻辑
+      // 【同月结单】（不管有没有预付款，合并成一条）
       removeFlowsByTodoIdAndType(t.id, 'prepaid');
       removeFlowsByTodoIdAndType(t.id, 'dispatch');
       addFlow('final', s.totalReceived, '实收（预付款+尾款） · ' + (t.clientName || '未命名'), today, {
@@ -8766,6 +8766,7 @@ async function confirmFinalSettle() {
       });
     }
   } else if (s.totalReceived < 0) {
+    // 退款逻辑
     addFlow('refund', Math.abs(s.totalReceived), '结单退款 · ' + (t.clientName || '未命名'), today, {
       todoId: t.id,
       completedId: completed.id,
@@ -11698,7 +11699,9 @@ function renderStatsPage() {
   const cancelledList = getCancelled();
   const discardedList = getDiscarded();
 
-  // 1. 金额相关（基于实际发生的流水日期）
+  // ==========================================
+  // 系统二：算钱（完全基于实际流水发生日期）
+  // ==========================================
   let income = 0;
   let refund = 0;
   let expense = 0;
@@ -11710,28 +11713,28 @@ function renderStatsPage() {
     else income += amt;
   });
 
-  // 2. 待结（基于未结清订单的截稿日）
-  let pending = 0;
-  todos.forEach(t => {
-    if (t.isPlaceholder) return;
-    const targetDate = t.deadline || t.orderDate || ''; // 按截稿日归属
-    if (!isInRange(targetDate, range.start, range.end)) return;
-
-    if (t.status === 'pending') {
-      pending += Number(t.pendingAmount) || 0;
-    } else {
-      pending += Number(t.originalFinal) || 0;
-    }
-  });
-
   const balance = income - refund - expense;
 
-  // 3. 客户与订单（基于截稿日）
+  // ==========================================
+  // 系统一：算件数（客户、订单）
+  // 优先级：跨月提前结单 = 结单日；其他 = 截稿日
+  // ==========================================
   const clientSet = {};
   let orderCount = 0;
 
   const processItem = (item) => {
-    const targetDate = item.deadline || item.orderDate || '';
+    const dl = item.deadline || item.orderDate || '';
+    const compDate = item.completedDate || '';
+    const dlMonth = dl.substring(0, 7);
+    const compMonth = compDate.substring(0, 7);
+    
+    let targetDate = dl; // 默认按截稿日
+    
+    // 核心逻辑：如果已结单，且结单月份 < 截稿月份，则按结单日算
+    if (item.completedDate && compMonth && dlMonth && compMonth < dlMonth) {
+      targetDate = compDate;
+    }
+
     if (!isInRange(targetDate, range.start, range.end)) return;
     const id = (item.clientId || '').trim();
     if (id) clientSet[id] = true;
@@ -11745,7 +11748,22 @@ function renderStatsPage() {
 
   const clientCount = Object.keys(clientSet).length;
 
-  // 4. 撤单 / 废稿（基于操作日）
+  // ==========================================
+  // 统计待结（按截稿日算）
+  // ==========================================
+  let pending = 0;
+  todos.forEach(t => {
+    if (t.isPlaceholder) return;
+    const targetDate = t.deadline || t.orderDate || ''; 
+    if (!isInRange(targetDate, range.start, range.end)) return;
+
+    if (t.status === 'pending') pending += Number(t.pendingAmount) || 0;
+    else pending += Number(t.originalFinal) || 0;
+  });
+
+  // ==========================================
+  // 撤单 / 废稿（按实际操作日算）
+  // ==========================================
   let cancelCount = 0;
   let discardCount = 0;
 
@@ -11756,7 +11774,9 @@ function renderStatsPage() {
     if (isInRange(c.discardedDate, range.start, range.end)) discardCount++;
   });
 
-  // 5. 写入 DOM
+  // ==========================================
+  // 写入 DOM
+  // ==========================================
   if ($('statsBalance')) $('statsBalance').textContent = fmt(balance);
   if ($('statsIncome'))  $('statsIncome').textContent  = fmt(income);
   if ($('statsPending')) $('statsPending').textContent = fmt(pending);
