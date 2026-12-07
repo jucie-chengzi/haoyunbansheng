@@ -15749,9 +15749,10 @@ function togglePlatformDropdown(e) {
 
 // 点击空白处关闭下拉
 document.addEventListener('click', function(e) {
-  const drop = $('setPlatformDropdown');
-  if (drop && !drop.classList.contains('hidden')) {
-    drop.classList.add('hidden');
+  const wrap = $('setPlatformWrap');
+  if (wrap && !wrap.contains(e.target)) {
+    const drop = $('setPlatformDropdown');
+    if (drop) drop.classList.add('hidden');
   }
 });
 
@@ -27210,9 +27211,10 @@ function toggleBasicSettingEdit() {
   if ($('addIdentityBtn')) $('addIdentityBtn').disabled = false;
   if ($('addPermissionBtn')) $('addPermissionBtn').disabled = false;
   
-  // 重新渲染列表，让输入框和删除按钮解锁
+  // 重新渲染列表，让输入框、删除按钮、平台下拉框解锁
   if (typeof renderIdentityList === 'function') renderIdentityList();
   if (typeof renderPermissionList === 'function') renderPermissionList();
+  if (typeof renderSetPlatformSelect === 'function') renderSetPlatformSelect();
 
   document.getElementById('basicSettingEditBtn').style.display = 'none';
   document.getElementById('basicSettingSaveBtn').style.display = 'block';
@@ -27223,36 +27225,58 @@ async function saveBasicSetting() {
   if (!__basicSettingEditMode) return;
   __basicSettingEditMode = false;
 
-  // 1. 同步到主页
   if (typeof syncMainFromSettings === 'function') syncMainFromSettings();
   if (typeof syncPermissionsToMain === 'function') syncPermissionsToMain();
   if (typeof syncPlatformsToMain === 'function') syncPlatformsToMain();
   if (typeof syncDepositFromSettings === 'function') syncDepositFromSettings();
 
-  // 2. 触发云端同步
   if (typeof currentUser !== 'undefined' && currentUser) {
     window.__hasUnsavedChanges = true;
     setPendingFlag(true);
     await commitSyncNow();
   }
 
-  // 3. 关闭编辑模式，锁定所有字段
   ['setIdentity', 'setName', 'setPlatform', 'setDepositMode', 'setDeposit'].forEach(id => {
     const el = $(id);
     if (el) el.disabled = true;
   });
   
-  // ★ 锁定新增按钮
   if ($('addIdentityBtn')) $('addIdentityBtn').disabled = true;
   if ($('addPermissionBtn')) $('addPermissionBtn').disabled = true;
   
+  // ★ 重新渲染组件以锁定
   if (typeof renderIdentityList === 'function') renderIdentityList();
   if (typeof renderPermissionList === 'function') renderPermissionList();
+  if (typeof renderSetPlatformSelect === 'function') renderSetPlatformSelect();
+  
   __basicSettingSnapshot = null;
 
   document.getElementById('basicSettingEditBtn').style.display = 'block';
   document.getElementById('basicSettingSaveBtn').style.display = 'none';
   showToast('✅ 基础信息已保存', 3000);
+}
+
+function exitBasicSettingEdit() {
+  __basicSettingEditMode = false;
+  __basicSettingSnapshot = null;
+  
+  ['setIdentity', 'setName', 'setPlatform', 'setDepositMode', 'setDeposit'].forEach(id => {
+    const el = $(id);
+    if (el) el.disabled = true;
+  });
+  
+  if ($('addIdentityBtn')) $('addIdentityBtn').disabled = true;
+  if ($('addPermissionBtn')) $('addPermissionBtn').disabled = true;
+  
+  // ★ 重新渲染组件以锁定
+  if (typeof renderIdentityList === 'function') renderIdentityList();
+  if (typeof renderPermissionList === 'function') renderPermissionList();
+  if (typeof renderSetPlatformSelect === 'function') renderSetPlatformSelect();
+  
+  const editBtn = document.getElementById('basicSettingEditBtn');
+  const saveBtn = document.getElementById('basicSettingSaveBtn');
+  if (editBtn) editBtn.style.display = 'block';
+  if (saveBtn) saveBtn.style.display = 'none';
 }
 
 function backFromBasicSetting() {
