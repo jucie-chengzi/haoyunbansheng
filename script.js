@@ -15391,11 +15391,12 @@ function renderIdentityList() {
     box.innerHTML = '<p style="font-size:12px;color:var(--ink-soft);margin:4px 0;">暂无身份，点击下方「添加身份」创建。</p>';
     return;
   }
-
+  
+  const disabled = __basicSettingEditMode ? '' : 'disabled';
   box.innerHTML = list.map((name, i) => `
     <div class="identity-row">
-      <input class="identity-name" value="${escapeAttr(name)}" oninput="updateIdentityName(${i}, this.value)" />
-      <button class="icon-btn" onclick="deleteIdentity(${i})" title="删除">×</button>
+      <input class="identity-name" value="${escapeAttr(name)}" oninput="updateIdentityName(${i}, this.value)" ${disabled} />
+      <button class="icon-btn" onclick="deleteIdentity(${i})" title="删除" ${disabled}>×</button>
     </div>
   `).join('');
 }
@@ -15484,15 +15485,14 @@ function renderPermissionList() {
     box.innerHTML = '<p style="font-size:12px;color:var(--ink-soft);margin:4px 0;">暂无权限，点击下方「添加权限」创建。</p>';
     return;
   }
+  
+  const disabled = __basicSettingEditMode ? '' : 'disabled';
   box.innerHTML = perms.map((p, i) => `
     <div class="perm-row">
-      <input class="perm-name" value="${escapeAttr(p.name)}" oninput="updatePermissionName(${i}, this.value)" />
-      <select class="perm-op" style="flex:0 0 60px; padding:2px;" onchange="updatePermissionOp(${i}, this.value)">
-        <option value="multiply" ${p.op !== 'add' ? 'selected' : ''}>×</option>
-        <option value="add" ${p.op === 'add' ? 'selected' : ''}>＋</option>
-      </select>
-      <input class="perm-rate" type="number" step="0.01" value="${num2(p.rate)}" oninput="updatePermissionRate(${i}, this.value)" />
-      <button class="icon-btn" onclick="deletePermission(${i})" title="删除">×</button>
+      <input class="perm-name" value="${escapeAttr(p.name)}" oninput="updatePermissionName(${i}, this.value)" ${disabled} />
+      <span class="perm-x">×</span>
+      <input class="perm-rate" type="number" step="0.1" value="${num2(p.rate)}" oninput="updatePermissionRate(${i}, this.value)" ${disabled} />
+      <button class="icon-btn" onclick="deletePermission(${i})" title="删除" ${disabled}>×</button>
     </div>
   `).join('');
 }
@@ -15719,7 +15719,24 @@ function onSetPlatformChange() {
     const def = getDefaultPlatform();
     if (list.indexOf(def) > -1) sel.value = def;
     else if (list.length) sel.value = list[0];
-    openPlatformManagerModal();
+    
+    // ★ 改为直接弹出输入框，避免管理弹窗无响应
+    const newName = prompt('请输入新接单平台的名称：');
+    if (newName && newName.trim()) {
+      const cleanName = newName.trim();
+      if (list.indexOf(cleanName) === -1) {
+        list.push(cleanName);
+        setPlatforms(list);
+        setDefaultPlatform(cleanName);
+        renderSetPlatformSelect();
+        syncPlatformsToMain(cleanName);
+        if (typeof renderMasterPlatformSelect === 'function') renderMasterPlatformSelect();
+        showToast('✅ 新平台已添加', 2000);
+      } else {
+        alert('该平台已存在');
+        sel.value = cleanName;
+      }
+    }
     return;
   }
 
@@ -27057,7 +27074,11 @@ function toggleBasicSettingEdit() {
     if (el) el.disabled = false;
   });
   
-  // 重新渲染列表，让删除按钮显示出来
+  // ★ 解锁新增按钮
+  if ($('addIdentityBtn')) $('addIdentityBtn').disabled = false;
+  if ($('addPermissionBtn')) $('addPermissionBtn').disabled = false;
+  
+  // 重新渲染列表，让输入框和删除按钮解锁
   if (typeof renderIdentityList === 'function') renderIdentityList();
   if (typeof renderPermissionList === 'function') renderPermissionList();
 
@@ -27070,24 +27091,29 @@ async function saveBasicSetting() {
   if (!__basicSettingEditMode) return;
   __basicSettingEditMode = false;
 
-  // 1. 同步到主页（你原本的逻辑）
+  // 1. 同步到主页
   if (typeof syncMainFromSettings === 'function') syncMainFromSettings();
   if (typeof syncPermissionsToMain === 'function') syncPermissionsToMain();
   if (typeof syncPlatformsToMain === 'function') syncPlatformsToMain();
   if (typeof syncDepositFromSettings === 'function') syncDepositFromSettings();
 
-  // 2. ★ 手动触发一次云端同步（走新的并发合并机制）
+  // 2. 触发云端同步
   if (typeof currentUser !== 'undefined' && currentUser) {
     window.__hasUnsavedChanges = true;
     setPendingFlag(true);
     await commitSyncNow();
   }
 
-  // 3. 关闭编辑模式
+  // 3. 关闭编辑模式，锁定所有字段
   ['setIdentity', 'setName', 'setPlatform', 'setDepositMode', 'setDeposit'].forEach(id => {
     const el = $(id);
     if (el) el.disabled = true;
   });
+  
+  // ★ 锁定新增按钮
+  if ($('addIdentityBtn')) $('addIdentityBtn').disabled = true;
+  if ($('addPermissionBtn')) $('addPermissionBtn').disabled = true;
+  
   if (typeof renderIdentityList === 'function') renderIdentityList();
   if (typeof renderPermissionList === 'function') renderPermissionList();
   __basicSettingSnapshot = null;
@@ -27123,10 +27149,16 @@ function backFromBasicSetting() {
 function exitBasicSettingEdit() {
   __basicSettingEditMode = false;
   __basicSettingSnapshot = null;
+  
   ['setIdentity', 'setName', 'setPlatform', 'setDepositMode', 'setDeposit'].forEach(id => {
     const el = $(id);
     if (el) el.disabled = true;
   });
+  
+  // ★ 锁定新增按钮
+  if ($('addIdentityBtn')) $('addIdentityBtn').disabled = true;
+  if ($('addPermissionBtn')) $('addPermissionBtn').disabled = true;
+  
   if (typeof renderIdentityList === 'function') renderIdentityList();
   if (typeof renderPermissionList === 'function') renderPermissionList();
   
