@@ -27515,6 +27515,7 @@ function autoFixHistoricalFlows() {
   if (typeof syncScheduleToCloud === 'function') {
     syncScheduleToCloud();
   }
+    if (typeof syncScheduleToCloud === 'function') syncScheduleToCloud();
 }
 /* ══════════ 历史数据修复：单主联系方式全量对齐 ══════════ */
 (async function syncHistoricalMasterContacts() {
@@ -27931,4 +27932,103 @@ if (window.location.search.indexOf('?share=') > -1) {
   window.addEventListener('load', () => {
     checkGuestMode().catch(e => console.error(e));
   });
+}
+async function openShareScheduleModal() {
+  if (!currentUser) {
+    showSimpleAlert('提示', '请先登录账号，才能生成分享链接。');
+    return;
+  }
+
+  $('modalRoot').innerHTML = `
+    <div class="modal-overlay" onclick="if(event.target===this)closeModal()">
+      <div class="modal" onclick="event.stopPropagation()">
+        <div class="modal-head">
+          <h3>分享排单日历</h3>
+          <button class="icon-btn" onclick="closeModal()">×</button>
+        </div>
+        <div class="modal-body" style="text-align:center;">
+          <div class="settle-inline-loading" style="padding:30px;">
+            <div class="settle-loading-spinner"></div>
+            <div class="settle-loading-text">正在准备链接...</div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+    
+  try {
+    const { data } = await supabaseClient.from('public_schedules').select('enabled').eq('user_id', currentUser.id).maybeSingle();
+    let isEnabled = true;
+    if (data) isEnabled = data.enabled;
+    else await syncScheduleToCloud();
+    
+    // ★ 这里强制指向新生成的 guest.html
+    const basePath = window.location.pathname.substring(0, window.location.pathname.lastIndexOf('/') + 1);
+    const link = window.location.origin + basePath + 'guest.html?share=' + currentUser.id;
+    
+    const toggleHtml = `
+      <div style="text-align:left; margin-bottom:20px; padding: 14px; background: #f7f8fa; border-radius: 8px; border: 1px solid var(--line-soft);">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <div style="font-size:14px; font-weight:600; color:var(--ink);">公开分享开关</div>
+            <div style="font-size:11.5px; color:var(--ink-soft); margin-top:2px;">关闭后，已发出的链接将立即失效</div>
+          </div>
+          <label class="switch-wrap">
+            <span class="switch">
+              <input type="checkbox" id="shareScheduleToggle" ${isEnabled ? 'checked' : ''} onchange="toggleScheduleShare(this.checked)">
+              <span class="switch-slider"></span>
+            </span>
+          </label>
+        </div>
+      </div>
+      <label>你的专属排单外链</label>
+      <div style="display:flex; gap:10px; margin-bottom:10px;">
+        <input type="text" id="shareScheduleLinkInput" value="${link}" readonly style="flex:1; font-size:12px;" />
+        <button class="action-btn" onclick="copyShareLink()">复制</button>
+      </div>
+      <p style="font-size:12px; color:var(--ink-soft); line-height:1.6; text-align:left;">
+        你可以将这段链接放在小红书、QQ等平台的个人简介里。<br>
+        <strong>单主点开后，只能看到带颜色标记的排单日期，不会看到订单详情。</strong>
+      </p>
+    `;
+    document.querySelector('.modal-body').innerHTML = toggleHtml;
+    await syncScheduleToCloud();
+  } catch (err) {
+    showSimpleAlert('错误', '生成链接失败：' + (err.message || '未知错误'));
+  }
+}
+
+async function syncScheduleToCloud() {
+  if (!currentUser || !supabaseClient) return;
+  const map = {};
+  const todos = getSortedTodos();
+  const today = fmtDateStr(new Date());
+  
+  todos.forEach(t => {
+    const date = t.deadline;
+    if (!date || date < today) return;
+    if (!map[date]) map[date] = { dl: 0, st: 0 };
+    if (t.isPlaceholder) map[date].st++;
+    else map[date].dl++;
+  });
+  
+  await supabaseClient.from('public_schedules').upsert({ 
+    user_id: currentUser.id, 
+    data: map, 
+    enabled: true, 
+    updated_at: new Date().toISOString() 
+  });
+}
+
+async function toggleScheduleShare(isEnabled) {
+  if (!currentUser) return;
+  const { error } = await supabaseClient.from('public_schedules').update({ enabled: isEnabled }).eq('user_id', currentUser.id);
+  if (!error) showToast(isEnabled ? '✅ 分享已开启' : '⚠️ 分享已关闭', 2000);
+}
+
+function copyShareLink() {
+  const input = $('shareScheduleLinkInput');
+  if (!input) return;
+  input.select();
+  document.execCommand('copy');
+  showToast('✅ 链接已复制！', 2000);
 }
