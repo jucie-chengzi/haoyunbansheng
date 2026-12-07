@@ -113,6 +113,10 @@ const PRICE_LIST_MAX_PRESETS  = 5;
 const PL_DEFAULT_FONT_SIZE    = 13.5;
 const PL_MOBILE_PREVIEW_KEY   = 'listReceiptPlMobilePreviewOpen';
 
+/* ---- 基础信息页编辑状态 ---- */
+var __basicSettingEditMode = false;
+var __basicSettingSnapshot = null;
+
 /* ---- 初始值（小票页重置用） ---- */
 const INITIAL_VALUES = {
   identity: '画师',
@@ -27022,9 +27026,6 @@ async function cleanupOrderImages(todo) {
 /* ═══════════════════════════════════════════════════════
    [基础信息页] 编辑 / 保存 / 防丢失拦截
    ═══════════════════════════════════════════════════════ */
-
-let __basicSettingEditMode = false;
-let __basicSettingSnapshot = null;
 
 function takeBasicSettingSnapshot() {
   return {
