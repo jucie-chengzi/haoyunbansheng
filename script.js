@@ -25968,73 +25968,71 @@ function finalizeFontDot() {
      9. 更新公告弹窗
    ═══════════════════════════════════════════════════════ */
 
-// ★ 核心防御：如果是访客链接，直接跳过原本的初始化
+// ★ 核心拦截：如果是访客链接，跳过主程序，只运行访客模式
 if (window.location.search.indexOf('?share=') > -1) {
   window.addEventListener('load', () => {
-    if (typeof checkGuestMode === 'function') {
-      checkGuestMode();
-    }
+    if (typeof checkGuestMode === 'function') checkGuestMode();
   });
 } else {
   (async function initApp() {
-  /* 1. 打开 IDB */
-  await initStorageOnStartup();
+    /* 1. 打开 IDB */
+    await initStorageOnStartup();
 
-  /* 2. 自动迁移老数据 */
-  await autoMigrateOnStartup();
+    /* 2. 自动迁移老数据 */
+    await autoMigrateOnStartup();
 
-  /* ★ 新增：自动修复所有用户的历史实收流水（修复完会自动停止，绝不重复跑） */
-  autoFixHistoricalFlows();
+    /* 自动修复历史流水 */
+    autoFixHistoricalFlows();
 
-  /* 3. 初始化排单 / 统计 */
-  initScheduleModule();
-  initStatsModule();
+    /* 3. 初始化排单 / 统计 */
+    initScheduleModule();
+    initStatsModule();
 
-  /* 4. 单主列表默认排序按钮高亮 */
-  (function initMasterSortDefault() {
-    document.querySelectorAll('.master-sort-btn').forEach(btn => {
-      if (btn.dataset.sort === __masterSort) btn.classList.add('active');
-      else                                    btn.classList.remove('active');
-    });
-  })();
+    /* 4. 单主列表默认排序按钮高亮 */
+    (function initMasterSortDefault() {
+      document.querySelectorAll('.master-sort-btn').forEach(btn => {
+        if (btn.dataset.sort === __masterSort) btn.classList.add('active');
+        else                                    btn.classList.remove('active');
+      });
+    })();
 
-  /* 5. schema 版本兜底：老数据没有版本号时补一个 */
-  (function initSchemaVersionFallback() {
-    const v = localStorage.getItem(SCHEMA_VERSION_KEY);
-    if (v === null) setSchemaVersion(SCHEMA_VERSION);
-  })();
+    /* 5. schema 版本兜底 */
+    (function initSchemaVersionFallback() {
+      const v = localStorage.getItem(SCHEMA_VERSION_KEY);
+      if (v === null) setSchemaVersion(SCHEMA_VERSION);
+    })();
 
-  /* 6. 字体黑点位置 */
+    /* 6. 字体黑点位置 */
     finalizeFontDot();
 
-  // ★ 新增：从 IndexedDB 恢复本地字体
-  restoreLocalFontsFromIDB();
+    /* 从 IndexedDB 恢复本地字体 */
+    restoreLocalFontsFromIDB();
 
-  /* 7. 渲染首页宠语 */
-  renderHomeGreeting();
+    /* 7. 渲染首页宠语 */
+    renderHomeGreeting();
 
-  /* 8. 小票页标签按钮初始状态 */
-  updateReceiptTagBtn();
+    /* 8. 小票页标签按钮初始状态 */
+    updateReceiptTagBtn();
 
-  /* 8.5 定金开关 / 预付 / 总服务费 初始化 */
-  (function initFeeModule() {
-    const platSel = $('platform');
-    if (platSel && !platSel.__depositBound) {
-      platSel.__depositBound = true;
-      platSel.addEventListener('change', autoUpdateDepositByPlatform);
-    }
-    autoUpdateDepositByPlatform();
-    updateDepositInputDisabled();
-    updatePrepaidBtnState();
-    updateOrderServiceBtnState();
-  })();
+    /* 8.5 定金开关 / 预付 / 总服务费 初始化 */
+    (function initFeeModule() {
+      const platSel = $('platform');
+      if (platSel && !platSel.__depositBound) {
+        platSel.__depositBound = true;
+        platSel.addEventListener('change', autoUpdateDepositByPlatform);
+      }
+      autoUpdateDepositByPlatform();
+      updateDepositInputDisabled();
+      updatePrepaidBtnState();
+      updateOrderServiceBtnState();
+    })();
 
     /* 9. 更新公告（迁移完成后再弹，400ms 让页面先稳定） */
-  const pending = getPendingAnnouncement();
-  if (pending) {
-    setTimeout(() => showAnnouncementModal(pending), 400);
-  }
-  })(); // ★ 闭合 else 里的 initApp
+    const pending = getPendingAnnouncement();
+    if (pending) {
+      setTimeout(() => showAnnouncementModal(pending), 400);
+    }
+  })();
 }
 
 
@@ -27827,10 +27825,8 @@ async function syncScheduleToCloud() {
   const payload = { data: map, enabled: true, updated_at: new Date().toISOString() };
   const { error } = await supabaseClient.from('public_schedules').upsert({ user_id: currentUser.id, ...payload });
   
-  // ★ 修改：如果失败，直接用弹窗报错，让我们看到真正的原因
   if (error) {
-    console.error('同步失败', error);
-    alert('⚠️ 数据上传到云端失败：' + error.message + '\n请检查你在 Supabase 的 SQL 是否运行成功。');
+    console.warn('同步排单数据失败', error.message);
   } else {
     console.log('✅ 排单数据已成功同步到云端公开表');
   }
@@ -27860,35 +27856,17 @@ async function checkGuestMode() {
   const shareId = params.get('share');
   if (!shareId) return false;
   
-  // 隐藏主程序
-  document.querySelector('.app').style.display = 'none';
+  // 隐藏主程序，显示访客容器
+  const mainApp = document.querySelector('.app');
+  if (mainApp) mainApp.style.display = 'none';
   
-  // 立即插入容器并显示加载中
-  document.body.insertAdjacentHTML('beforeend', `
-    <div id="guestApp">
-      <div class="guest-header">
-        <div class="guest-title">排单日历</div>
-        <div class="guest-sub">实时同步 · 欢迎约稿</div>
-      </div>
-      <div class="guest-sched-panel">
-        <div class="guest-legend">
-          <div class="guest-legend-item"><span class="guest-legend-dot is-deadline"></span> 截稿</div>
-          <div class="guest-legend-item"><span class="guest-legend-dot is-placeholder"></span> 占位</div>
-        </div>
-        <div id="guestSchedContent" style="text-align:center; padding: 40px; color: #999;">
-          正在加载日历...
-        </div>
-      </div>
-    </div>
-  `);
+  const guestApp = $('guestApp');
+  if (guestApp) guestApp.style.display = 'flex';
   
   if (!initCloud()) return true;
   
   try {
-    // 校验 shareId 是否合法（防止格式错误导致 400）
-    if (shareId.length < 30) {
-      throw new Error('invalid uuid');
-    }
+    if (shareId.length < 30) throw new Error('invalid uuid');
 
     const { data, error } = await supabaseClient.from('public_schedules').select('data').eq('user_id', shareId).eq('enabled', true).maybeSingle();
     
