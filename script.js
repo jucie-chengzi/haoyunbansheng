@@ -15392,10 +15392,11 @@ function renderIdentityList() {
     return;
   }
 
+  const isEdit = __basicSettingEditMode;
   box.innerHTML = list.map((name, i) => `
     <div class="identity-row">
-      <input class="identity-name" value="${escapeAttr(name)}" oninput="updateIdentityName(${i}, this.value)" />
-      <button class="icon-btn" onclick="deleteIdentity(${i})" title="删除">×</button>
+      <input class="identity-name" value="${escapeAttr(name)}" ${isEdit ? '' : 'disabled'} oninput="updateIdentityName(${i}, this.value)" />
+      ${isEdit ? `<button class="icon-btn" onclick="deleteIdentity(${i})" title="删除">×</button>` : ''}
     </div>
   `).join('');
 }
@@ -15484,15 +15485,16 @@ function renderPermissionList() {
     box.innerHTML = '<p style="font-size:12px;color:var(--ink-soft);margin:4px 0;">暂无权限，点击下方「添加权限」创建。</p>';
     return;
   }
+  const isEdit = __basicSettingEditMode;
   box.innerHTML = perms.map((p, i) => `
     <div class="perm-row">
-      <input class="perm-name" value="${escapeAttr(p.name)}" oninput="updatePermissionName(${i}, this.value)" />
-      <select class="perm-op" style="flex:0 0 60px; padding:2px;" onchange="updatePermissionOp(${i}, this.value)">
+      <input class="perm-name" value="${escapeAttr(p.name)}" ${isEdit ? '' : 'disabled'} oninput="updatePermissionName(${i}, this.value)" />
+      <select class="perm-op" style="flex:0 0 60px; padding:2px;" ${isEdit ? '' : 'disabled'} onchange="updatePermissionOp(${i}, this.value)">
         <option value="multiply" ${p.op !== 'add' ? 'selected' : ''}>×</option>
         <option value="add" ${p.op === 'add' ? 'selected' : ''}>＋</option>
       </select>
-      <input class="perm-rate" type="number" step="0.01" value="${num2(p.rate)}" oninput="updatePermissionRate(${i}, this.value)" />
-      <button class="icon-btn" onclick="deletePermission(${i})" title="删除">×</button>
+      <input class="perm-rate" type="number" step="0.01" value="${num2(p.rate)}" ${isEdit ? '' : 'disabled'} oninput="updatePermissionRate(${i}, this.value)" />
+      ${isEdit ? `<button class="icon-btn" onclick="deletePermission(${i})" title="删除">×</button>` : ''}
     </div>
   `).join('');
 }
@@ -15723,11 +15725,7 @@ function onSetPlatformChange() {
     return;
   }
 
-  setDefaultPlatform(v);
-  syncPlatformsToMain(v);
-  if (typeof renderMasterPlatformSelect === 'function') {
-    renderMasterPlatformSelect();
-  }
+  // 删除了实时保存的逻辑，等点击“保存”按钮时统一保存
 }
 
 function syncPlatformsToMain(preferred) {
@@ -27057,7 +27055,11 @@ function toggleBasicSettingEdit() {
     if (el) el.disabled = false;
   });
   
-  // 重新渲染列表，让删除按钮显示出来
+  // 显示添加按钮
+  if ($('addIdentityBtn')) $('addIdentityBtn').style.display = '';
+  if ($('addPermissionBtn')) $('addPermissionBtn').style.display = '';
+
+  // 重新渲染列表，解除锁定
   if (typeof renderIdentityList === 'function') renderIdentityList();
   if (typeof renderPermissionList === 'function') renderPermissionList();
 
@@ -27127,6 +27129,12 @@ function exitBasicSettingEdit() {
     const el = $(id);
     if (el) el.disabled = true;
   });
+
+  // 隐藏添加按钮
+  if ($('addIdentityBtn')) $('addIdentityBtn').style.display = 'none';
+  if ($('addPermissionBtn')) $('addPermissionBtn').style.display = 'none';
+
+  // 重新渲染列表，锁定
   if (typeof renderIdentityList === 'function') renderIdentityList();
   if (typeof renderPermissionList === 'function') renderPermissionList();
   

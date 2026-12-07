@@ -1619,22 +1619,23 @@
         </div>
         <p class="setting-hint" id="setIdentityHint">身份通过下方预设增删。</p>
 
-        <div style="margin-top:24px;">
+                <div style="margin-top:24px;">
           <label style="margin-top:0;">身份预设（可增删、可改名称）</label>
           <div id="identityList"></div>
-          <button class="add-item-btn" onclick="openAddIdentityModal()" style="margin-top:6px;">+ 添加身份</button>
+          <button class="add-item-btn" id="addIdentityBtn" onclick="openAddIdentityModal()" style="margin-top:6px; display:none;">+ 添加身份</button>
         </div>
 
         <div style="margin-top:24px;">
           <label style="margin-top:0;">接单平台（主页默认选中此项）</label>
-          <select id="setPlatform" disabled></select>
+          <!-- 恢复 onchange 触发弹窗 -->
+          <select id="setPlatform" onchange="onSetPlatformChange()"></select>
           <p class="setting-hint">下拉最后一项「＋ 添加平台」可打开管理窗口。</p>
         </div>
 
         <div class="module" style="grid-template-columns: 1fr 1fr; margin-top:24px;">
           <div>
             <label style="margin-top:0;">定金预设模式</label>
-            <select id="setDepositMode" disabled>
+            <select id="setDepositMode">
               <option value="percent">百分比 %</option>
               <option value="amount">固定金额 ¥</option>
             </select>
@@ -1642,7 +1643,7 @@
           <div>
             <label style="margin-top:0;">定金预设数值</label>
             <div class="input-unit-wrap suffix" id="setDepositWrap">
-              <input id="setDeposit" type="number" step="0.01" value="20" disabled />
+              <input id="setDeposit" type="number" step="0.01" value="20" />
               <span class="input-unit" id="setDepositUnit">%</span>
             </div>
           </div>
@@ -1652,7 +1653,7 @@
         <div style="margin-top:24px;">
           <label style="margin-top:0;">使用权限预设（主页同步显示）</label>
           <div id="permissionList"></div>
-          <button class="add-item-btn" onclick="openAddPermissionModal()" style="margin-top:6px;">+ 添加权限</button>
+          <button class="add-item-btn" id="addPermissionBtn" onclick="openAddPermissionModal()" style="margin-top:6px; display:none;">+ 添加权限</button>
           <p class="setting-hint">可修改名称与倍率，也可增删。</p>
         </div>
       </section>
