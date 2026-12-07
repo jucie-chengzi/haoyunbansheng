@@ -27812,7 +27812,6 @@ async function openShareScheduleModal() {
 async function syncScheduleToCloud() {
   if (!currentUser || !supabaseClient) return;
   
-  // 提取脱敏数据（只提取未来待完成的）
   const map = {};
   const todos = getSortedTodos();
   const today = fmtDateStr(new Date());
@@ -27827,7 +27826,14 @@ async function syncScheduleToCloud() {
   
   const payload = { data: map, enabled: true, updated_at: new Date().toISOString() };
   const { error } = await supabaseClient.from('public_schedules').upsert({ user_id: currentUser.id, ...payload });
-  if (error) console.warn('同步排单数据失败', error);
+  
+  // ★ 修改：如果失败，直接用弹窗报错，让我们看到真正的原因
+  if (error) {
+    console.error('同步失败', error);
+    alert('⚠️ 数据上传到云端失败：' + error.message + '\n请检查你在 Supabase 的 SQL 是否运行成功。');
+  } else {
+    console.log('✅ 排单数据已成功同步到云端公开表');
+  }
 }
 
 // 3. 切换分享状态
