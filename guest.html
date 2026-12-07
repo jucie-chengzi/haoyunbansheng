@@ -10,14 +10,22 @@
     .header { text-align: center; margin: 20px 0 30px; }
     .title { font-size: 24px; font-weight: 800; color: #111; letter-spacing: 0.08em; margin-bottom: 8px; }
     .subtitle { font-size: 13px; color: #555; }
-    .panel { width: 100%; max-width: 600px; background: #fff; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.05); padding: 20px; }
+    .panel { width: 100%; max-width: 480px; background: #fff; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.05); padding: 20px; box-sizing: border-box; }
+    
+    /* 翻页控制栏 */
+    .month-control { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; background: #fbfcfd; border: 1px solid #e0e3e7; border-radius: 10px; padding: 8px 12px; }
+    .arrow-btn { width: 32px; height: 32px; border-radius: 50%; background: #fff; border: 1px solid #d0d5da; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #333; transition: all 0.2s; }
+    .arrow-btn:active { transform: scale(0.95); }
+    .arrow-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+    .arrow-btn svg { width: 16px; height: 16px; }
+    .month-label { font-size: 16px; font-weight: 700; color: #111; letter-spacing: 0.05em; }
+
     .legend { display: flex; justify-content: center; gap: 20px; margin-bottom: 16px; font-size: 12px; color: #555; }
     .legend-item { display: flex; align-items: center; gap: 6px; }
     .dot { width: 8px; height: 8px; border-radius: 50%; }
     .dot.deadline { background: #e74c3c; }
     .dot.placeholder { background: #2b7fff; }
-    .calendar-month { margin-bottom: 24px; }
-    .month-title { font-weight: 700; font-size: 16px; margin-bottom: 12px; color: #111; }
+    
     .weekdays { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; font-size: 11px; color: #888; margin-bottom: 6px; }
     .days-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
     .day-cell { position: relative; aspect-ratio: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 1px solid #f0f0f0; border-radius: 8px; background: #fff; }
@@ -35,7 +43,19 @@
     <div class="title">排单日历</div>
     <div class="subtitle">实时同步 · 欢迎约稿</div>
   </div>
+  
   <div class="panel">
+    <!-- 翻页控制器 -->
+    <div class="month-control" id="monthControl" style="display: none;">
+      <button class="arrow-btn" id="prevBtn" onclick="changeMonth(-1)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+      </button>
+      <div class="month-label" id="currentMonthLabel">2026年 1月</div>
+      <button class="arrow-btn" id="nextBtn" onclick="changeMonth(1)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+      </button>
+    </div>
+
     <div class="legend">
       <div class="legend-item"><div class="dot deadline"></div> 截稿</div>
       <div class="legend-item"><div class="dot placeholder"></div> 占位</div>
@@ -47,6 +67,12 @@
     const SUPABASE_URL = 'https://veposzblhmkcqxjeqpym.supabase.co';
     const SUPABASE_ANON_KEY = 'sb_publishable_i5a7ALhLYrsncz6OeyCAEA_TabIUsdF';
     const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    // 全局状态
+    let scheduleData = {};
+    const today = new Date();
+    let currentYear = today.getFullYear();
+    let currentMonth = today.getMonth(); // 0-11
 
     async function loadSchedule() {
       const params = new URLSearchParams(window.location.search);
@@ -71,60 +97,78 @@
           return;
         }
 
-        renderCalendar(data.data);
+        scheduleData = data.data;
+        document.getElementById('monthControl').style.display = 'flex';
+        content.classList.remove('loading');
+        renderCalendar();
       } catch (err) {
         content.innerHTML = '网络异常，加载失败。';
       }
     }
 
-    function renderCalendar(dataMap) {
+    function changeMonth(offset) {
+      currentMonth += offset;
+      if (currentMonth < 0) {
+        currentMonth = 11;
+        currentYear--;
+      } else if (currentMonth > 11) {
+        currentMonth = 0;
+        currentYear++;
+      }
+      renderCalendar();
+    }
+
+    function renderCalendar() {
       const content = document.getElementById('content');
-      const now = new Date();
-      let html = '';
+      const firstDay = new Date(currentYear, currentMonth, 1);
+      let startWd = firstDay.getDay();
+      startWd = startWd === 0 ? 6 : startWd - 1; // 周一为0
+      const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+      const monthStr = String(currentMonth + 1).padStart(2, '0');
 
-      for (let i = 0; i < 3; i++) {
-        const curY = now.getFullYear();
-        const curM = now.getMonth() + i;
-        const firstDay = new Date(curY, curM, 1);
-        let startWd = firstDay.getDay();
-        startWd = startWd === 0 ? 6 : startWd - 1;
-        const daysInMonth = new Date(curY, curM + 1, 0).getDate();
-        const monthStr = String(firstDay.getMonth() + 1).padStart(2, '0');
+      // 更新头部标签
+      document.getElementById('currentMonthLabel').textContent = `${currentYear}年 ${currentMonth + 1}月`;
 
-        html += `<div class="calendar-month">`;
-        html += `<div class="month-title">${firstDay.getFullYear()}年 ${firstDay.getMonth() + 1}月</div>`;
-        html += `<div class="weekdays">`;
-        ['一', '二', '三', '四', '五', '六', '日'].forEach(d => html += `<div>${d}</div>`);
-        html += `</div><div class="days-grid">`;
-
-        for (let e = 0; e < startWd; e++) html += `<div></div>`;
-
-        for (let d = 1; d <= daysInMonth; d++) {
-          const dateStr = `${curY}-${monthStr}-${String(d).padStart(2, '0')}`;
-          const info = dataMap[dateStr];
-          const total = info ? (info.dl + info.st) : 0;
-          const hasMark = total > 0;
-
-          let dotsHtml = '';
-          if (info) {
-            if (info.dl && info.st) dotsHtml = `<div class="dots-wrap"><div class="dot deadline"></div><div class="dot placeholder"></div></div>`;
-            else if (info.dl) dotsHtml = `<div class="dots-wrap"><div class="dot deadline"></div></div>`;
-            else if (info.st) dotsHtml = `<div class="dots-wrap"><div class="dot placeholder"></div></div>`;
-          }
-
-          html += `
-            <div class="day-cell ${hasMark ? 'has-mark' : ''}">
-              ${total > 1 ? `<div class="count-badge">${total}</div>` : ''}
-              <div class="day-num">${d}</div>
-              ${dotsHtml}
-            </div>
-          `;
-        }
-        html += `</div></div>`;
+      // 判断是否禁用“上一月”按钮（如果当前显示的年月 <= 今天的年月，则禁用）
+      const prevBtn = document.getElementById('prevBtn');
+      if (currentYear < today.getFullYear() || (currentYear === today.getFullYear() && currentMonth <= today.getMonth())) {
+        prevBtn.disabled = true;
+      } else {
+        prevBtn.disabled = false;
       }
 
+      let html = '<div class="weekdays">';
+      ['一', '二', '三', '四', '五', '六', '日'].forEach(d => html += `<div>${d}</div>`);
+      html += '</div><div class="days-grid">';
+
+      // 前置空位
+      for (let e = 0; e < startWd; e++) html += `<div></div>`;
+
+      // 渲染天数
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dateStr = `${currentYear}-${monthStr}-${String(d).padStart(2, '0')}`;
+        const info = scheduleData[dateStr];
+        const total = info ? (info.dl + info.st) : 0;
+        const hasMark = total > 0;
+
+        let dotsHtml = '';
+        if (info) {
+          if (info.dl && info.st) dotsHtml = `<div class="dots-wrap"><div class="dot deadline"></div><div class="dot placeholder"></div></div>`;
+          else if (info.dl) dotsHtml = `<div class="dots-wrap"><div class="dot deadline"></div></div>`;
+          else if (info.st) dotsHtml = `<div class="dots-wrap"><div class="dot placeholder"></div></div>`;
+        }
+
+        html += `
+          <div class="day-cell ${hasMark ? 'has-mark' : ''}">
+            ${total > 1 ? `<div class="count-badge">${total}</div>` : ''}
+            <div class="day-num">${d}</div>
+            ${dotsHtml}
+          </div>
+        `;
+      }
+      html += '</div>';
+
       content.innerHTML = html;
-      content.classList.remove('loading');
     }
 
     loadSchedule();
