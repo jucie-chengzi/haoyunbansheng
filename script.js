@@ -25968,72 +25968,65 @@ function finalizeFontDot() {
      9. 更新公告弹窗
    ═══════════════════════════════════════════════════════ */
 
-// ★ 核心拦截：如果是访客链接，跳过主程序，只运行访客模式
-if (window.location.search.indexOf('?share=') > -1) {
-  window.addEventListener('load', () => {
-    if (typeof checkGuestMode === 'function') checkGuestMode();
-  });
-} else {
-  (async function initApp() {
-    /* 1. 打开 IDB */
-    await initStorageOnStartup();
+(async function initApp() {
+  /* 1. 打开 IDB */
+  await initStorageOnStartup();
 
-    /* 2. 自动迁移老数据 */
-    await autoMigrateOnStartup();
+  /* 2. 自动迁移老数据 */
+  await autoMigrateOnStartup();
 
-    /* 自动修复历史流水 */
-    autoFixHistoricalFlows();
+  /* 自动修复历史流水 */
+  autoFixHistoricalFlows();
 
-    /* 3. 初始化排单 / 统计 */
-    initScheduleModule();
-    initStatsModule();
+  /* 3. 初始化排单 / 统计 */
+  initScheduleModule();
+  initStatsModule();
 
-    /* 4. 单主列表默认排序按钮高亮 */
-    (function initMasterSortDefault() {
-      document.querySelectorAll('.master-sort-btn').forEach(btn => {
-        if (btn.dataset.sort === __masterSort) btn.classList.add('active');
-        else                                    btn.classList.remove('active');
-      });
-    })();
-
-    /* 5. schema 版本兜底 */
-    (function initSchemaVersionFallback() {
-      const v = localStorage.getItem(SCHEMA_VERSION_KEY);
-      if (v === null) setSchemaVersion(SCHEMA_VERSION);
-    })();
-
-    /* 6. 字体黑点位置 */
-    finalizeFontDot();
-
-    /* 从 IndexedDB 恢复本地字体 */
-    restoreLocalFontsFromIDB();
-
-    /* 7. 渲染首页宠语 */
-    renderHomeGreeting();
-
-    /* 8. 小票页标签按钮初始状态 */
-    updateReceiptTagBtn();
-
-    /* 8.5 定金开关 / 预付 / 总服务费 初始化 */
-    (function initFeeModule() {
-      const platSel = $('platform');
-      if (platSel && !platSel.__depositBound) {
-        platSel.__depositBound = true;
-        platSel.addEventListener('change', autoUpdateDepositByPlatform);
-      }
-      autoUpdateDepositByPlatform();
-      updateDepositInputDisabled();
-      updatePrepaidBtnState();
-      updateOrderServiceBtnState();
-    })();
-
-    /* 9. 更新公告（迁移完成后再弹，400ms 让页面先稳定） */
-    const pending = getPendingAnnouncement();
-    if (pending) {
-      setTimeout(() => showAnnouncementModal(pending), 400);
-    }
+  /* 4. 单主列表默认排序按钮高亮 */
+  (function initMasterSortDefault() {
+    document.querySelectorAll('.master-sort-btn').forEach(btn => {
+      if (btn.dataset.sort === __masterSort) btn.classList.add('active');
+      else                                    btn.classList.remove('active');
+    });
   })();
-}
+
+  /* 5. schema 版本兜底 */
+  (function initSchemaVersionFallback() {
+    const v = localStorage.getItem(SCHEMA_VERSION_KEY);
+    if (v === null) setSchemaVersion(SCHEMA_VERSION);
+  })();
+
+  /* 6. 字体黑点位置 */
+  finalizeFontDot();
+
+  /* 从 IndexedDB 恢复本地字体 */
+  restoreLocalFontsFromIDB();
+
+  /* 7. 渲染首页宠语 */
+  renderHomeGreeting();
+
+  /* 8. 小票页标签按钮初始状态 */
+  updateReceiptTagBtn();
+
+  /* 8.5 定金开关 / 预付 / 总服务费 初始化 */
+  (function initFeeModule() {
+    const platSel = $('platform');
+    if (platSel && !platSel.__depositBound) {
+      platSel.__depositBound = true;
+      platSel.addEventListener('change', autoUpdateDepositByPlatform);
+    }
+    autoUpdateDepositByPlatform();
+    updateDepositInputDisabled();
+    updatePrepaidBtnState();
+    updateOrderServiceBtnState();
+  })();
+
+  /* 9. 更新公告（迁移完成后再弹，400ms 让页面先稳定） */
+  const pending = getPendingAnnouncement();
+  if (pending) {
+    setTimeout(() => showAnnouncementModal(pending), 400);
+  }
+})();
 
 
 /* ═══════════════════════════════════════════════════════
