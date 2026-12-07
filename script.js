@@ -28,6 +28,10 @@
 const APP_VERSION = '1.2.1';
 const ANNOUNCEMENT_SEEN_KEY = 'listReceiptAnnouncementSeen';
 
+// ★ 核心修复：提前声明全局状态变量，防止 TDZ 报错导致整个页面卡死
+var __basicSettingEditMode = false;
+var __basicSettingSnapshot = null;
+
 /* ---- 数据版本 + 迁移 ---- */
 const SCHEMA_VERSION = 3;
 const SCHEMA_VERSION_KEY = 'listReceiptSchemaVersion';
@@ -27042,8 +27046,7 @@ async function cleanupOrderImages(todo) {
    [基础信息页] 编辑 / 保存 / 防丢失拦截
    ═══════════════════════════════════════════════════════ */
 
-let __basicSettingEditMode = false;
-let __basicSettingSnapshot = null;
+// 变量已移至文件顶部统一声明
 
 function takeBasicSettingSnapshot() {
   return {
