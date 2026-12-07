@@ -25968,7 +25968,15 @@ function finalizeFontDot() {
      9. 更新公告弹窗
    ═══════════════════════════════════════════════════════ */
 
-(async function initApp() {
+// ★ 核心防御：如果是访客链接，直接跳过原本的初始化
+if (window.location.search.indexOf('?share=') > -1) {
+  window.addEventListener('load', () => {
+    if (typeof checkGuestMode === 'function') {
+      checkGuestMode();
+    }
+  });
+} else {
+  (async function initApp() {
   /* 1. 打开 IDB */
   await initStorageOnStartup();
 
@@ -26021,13 +26029,13 @@ function finalizeFontDot() {
     updateOrderServiceBtnState();
   })();
 
-  /* 9. 更新公告（迁移完成后再弹，400ms 让页面先稳定） */
+    /* 9. 更新公告（迁移完成后再弹，400ms 让页面先稳定） */
   const pending = getPendingAnnouncement();
   if (pending) {
     setTimeout(() => showAnnouncementModal(pending), 400);
   }
-  if (typeof syncScheduleToCloud === 'function') syncScheduleToCloud();
-})();
+  })(); // ★ 闭合 else 里的 initApp
+}
 
 
 /* ═══════════════════════════════════════════════════════
@@ -27846,8 +27854,10 @@ async function checkGuestMode() {
   const shareId = params.get('share');
   if (!shareId) return false;
   
-  // 隐藏主程序，显示访客容器
+  // 隐藏主程序
   document.querySelector('.app').style.display = 'none';
+  
+  // 立即插入容器并显示加载中
   document.body.insertAdjacentHTML('beforeend', `
     <div id="guestApp">
       <div class="guest-header">
@@ -27866,8 +27876,14 @@ async function checkGuestMode() {
     </div>
   `);
   
-  initCloud();
+  if (!initCloud()) return true;
+  
   try {
+    // 校验 shareId 是否合法（防止格式错误导致 400）
+    if (shareId.length < 30) {
+      throw new Error('invalid uuid');
+    }
+
     const { data, error } = await supabaseClient.from('public_schedules').select('data').eq('user_id', shareId).eq('enabled', true).maybeSingle();
     
     const container = $('guestSchedContent');
@@ -27878,7 +27894,7 @@ async function checkGuestMode() {
     
     renderGuestSchedule(data.data);
   } catch (err) {
-    $('guestSchedContent').innerHTML = '网络异常，加载失败。';
+    $('guestSchedContent').innerHTML = '该用户暂未公开排单信息，或链接已失效。';
   }
   return true;
 }
