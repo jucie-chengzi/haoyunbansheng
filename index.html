@@ -1627,7 +1627,11 @@
 
         <div style="margin-top:24px;">
           <label style="margin-top:0;">接单平台（主页默认选中此项）</label>
-          <select id="setPlatform" onchange="onSetPlatformChange()"></select>
+          <div class="custom-select-wrap" id="setPlatformWrap">
+            <input type="hidden" id="setPlatform" />
+            <div class="custom-select-display" id="setPlatformDisplay" onclick="togglePlatformDropdown(event)"></div>
+            <div class="custom-select-dropdown hidden" id="setPlatformDropdown"></div>
+          </div>
           <p class="setting-hint">下拉最后一项「＋ 添加平台」可新建平台。</p>
         </div>
 

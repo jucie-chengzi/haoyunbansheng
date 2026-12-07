@@ -15701,16 +15701,111 @@ function syncDepositFromSettings() {
 
 function renderSetPlatformSelect() {
   const list = getPlatformsClean();
-  const sel = $('setPlatform');
-  if (!sel) return;
   const cur = getDefaultPlatform();
-  sel.innerHTML =
-    list.map(p =>
-      `<option value="${escapeAttr(p)}">${escapeHtml(p)}</option>`
-    ).join('') +
-    `<option value="${PLATFORM_ADD_VALUE}">＋ 添加平台</option>`;
-  if (list.indexOf(cur) > -1) sel.value = cur;
-  else if (list.length) sel.value = list[0];
+  
+  const wrap = $('setPlatformWrap');
+  const display = $('setPlatformDisplay');
+  const drop = $('setPlatformDropdown');
+  const hidden = $('setPlatform');
+  
+  if (!display || !drop || !hidden) return;
+
+  hidden.value = cur;
+
+  // 处理锁定/编辑状态
+  if (wrap) {
+    if (typeof __basicSettingEditMode !== 'undefined' && __basicSettingEditMode) {
+      wrap.classList.remove('disabled');
+      wrap.classList.add('is-edit');
+    } else {
+      wrap.classList.add('disabled');
+      wrap.classList.remove('is-edit');
+    }
+  }
+
+  display.textContent = cur || '请选择平台';
+
+  // 渲染列表（包含左侧叉号）
+  drop.innerHTML = list.map(p => {
+    const isAct = p === cur ? 'active' : '';
+    return `
+      <div class="custom-option ${isAct}" onclick="selectCustomPlatform(event, '${escapeAttr(p)}')">
+        <span>${escapeHtml(p)}</span>
+        <span class="custom-option-del" onclick="deleteCustomPlatform(event, '${escapeAttr(p)}')" title="删除">×</span>
+      </div>
+    `;
+  }).join('') + `
+    <div class="custom-option custom-option-add" onclick="clickAddPlatform(event)">＋ 添加平台</div>
+  `;
+}
+
+function togglePlatformDropdown(e) {
+  if (e) e.stopPropagation();
+  const drop = $('setPlatformDropdown');
+  const wrap = $('setPlatformWrap');
+  if (!drop || (wrap && wrap.classList.contains('disabled'))) return;
+  drop.classList.toggle('hidden');
+}
+
+// 点击空白处关闭下拉
+document.addEventListener('click', function(e) {
+  const drop = $('setPlatformDropdown');
+  if (drop && !drop.classList.contains('hidden')) {
+    drop.classList.add('hidden');
+  }
+});
+
+// 选择平台
+function selectCustomPlatform(e, p) {
+  e.stopPropagation();
+  if (!__basicSettingEditMode) return;
+  
+  setDefaultPlatform(p);
+  syncPlatformsToMain(p);
+  renderSetPlatformSelect();
+  
+  const drop = $('setPlatformDropdown');
+  if (drop) drop.classList.add('hidden');
+  
+  if (typeof renderMasterPlatformSelect === 'function') renderMasterPlatformSelect();
+}
+
+// 删除平台
+function deleteCustomPlatform(e, p) {
+  e.stopPropagation();
+  if (!__basicSettingEditMode) return;
+  
+  if (!confirm(`确定要删除平台「${p}」吗？`)) return;
+  
+  const list = getPlatformsClean();
+  if (list.length <= 1) {
+    alert('至少需要保留一个平台。');
+    return;
+  }
+  
+  const newList = list.filter(x => x !== p);
+  setPlatforms(newList);
+  
+  if (getDefaultPlatform() === p) {
+    setDefaultPlatform(newList[0]);
+  }
+  
+  renderSetPlatformSelect();
+  syncPlatformsToMain();
+  
+  if (typeof renderMasterPlatformSelect === 'function') renderMasterPlatformSelect();
+  showToast('✅ 平台已删除', 2000);
+}
+
+// 点击添加平台
+function clickAddPlatform(e) {
+  e.stopPropagation();
+  if (!__basicSettingEditMode) return;
+  
+  const drop = $('setPlatformDropdown');
+  if (drop) drop.classList.add('hidden');
+  
+  openAddPlatformModal();
 }
 
 function onSetPlatformChange() {
