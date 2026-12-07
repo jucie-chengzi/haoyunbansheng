@@ -28,6 +28,25 @@
 </head>
 <body>
 
+<!-- ★ 新增：访客专用纯净容器（默认隐藏） -->
+<div id="guestApp" style="display: none;">
+  <div class="guest-header">
+    <div class="guest-title">排单日历</div>
+    <div class="guest-sub">实时同步 · 欢迎约稿</div>
+  </div>
+  <div class="guest-sched-panel">
+    <div class="guest-legend">
+      <div class="guest-legend-item"><span class="guest-legend-dot is-deadline"></span> 截稿</div>
+      <div class="guest-legend-item"><span class="guest-legend-dot is-placeholder"></span> 占位</div>
+    </div>
+    <div id="guestSchedContent" style="text-align:center; padding: 40px; color: #999;">
+      正在加载日历...
+    </div>
+  </div>
+</div>
+
+<div class="app">
+
 <div class="app">
 
   <nav class="app-nav">
