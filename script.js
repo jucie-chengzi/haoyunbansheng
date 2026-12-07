@@ -26026,6 +26026,7 @@ function finalizeFontDot() {
   if (pending) {
     setTimeout(() => showAnnouncementModal(pending), 400);
   }
+  if (typeof syncScheduleToCloud === 'function') syncScheduleToCloud();
 })();
 
 
@@ -27511,6 +27512,10 @@ function autoFixHistoricalFlows() {
       setTimeout(() => commitSyncNow(true), 1000);
     }
   }
+    // ★ 新增：排单数据变动时，同步到公开分享表
+  if (typeof syncScheduleToCloud === 'function') {
+    syncScheduleToCloud();
+  }
 }
 /* ══════════ 历史数据修复：单主联系方式全量对齐 ══════════ */
 (async function syncHistoricalMasterContacts() {
@@ -27718,4 +27723,219 @@ function confirmDeleteGiftPreset(i) {
   setGiftPresets(presets);
   closeModal();
   renderGiftPresetCards();
+}
+/* ═══════════════════════════════════════════════════════
+   [分享排单] 生成外链 & 访客纯净渲染
+   ═══════════════════════════════════════════════════════ */
+
+// 1. 打开分享弹窗
+async function openShareScheduleModal() {
+  if (!currentUser) {
+    showSimpleAlert('提示', '请先登录账号，才能生成分享链接。');
+    return;
+  }
+
+  $('modalRoot').innerHTML = `
+    <div class="modal-overlay" onclick="if(event.target===this)closeModal()">
+      <div class="modal" onclick="event.stopPropagation()">
+        <div class="modal-head">
+          <h3>分享排单日历</h3>
+          <button class="icon-btn" onclick="closeModal()">×</button>
+        </div>
+        <div class="modal-body" style="text-align:center;">
+          <div class="settle-inline-loading" style="padding:30px;">
+            <div class="settle-loading-spinner"></div>
+            <div class="settle-loading-text">正在准备链接...</div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+    
+  try {
+    // 检查是否已开启分享，如果没有则默认新建
+    const { data, error } = await supabaseClient.from('public_schedules').select('enabled').eq('user_id', currentUser.id).maybeSingle();
+    let isEnabled = true;
+    if (data) {
+      isEnabled = data.enabled;
+    } else {
+      // 初始化一条
+      await syncScheduleToCloud();
+    }
+    
+    const link = window.location.origin + window.location.pathname + '?share=' + currentUser.id;
+    const toggleHtml = `
+      <div style="text-align:left; margin-bottom:20px; padding: 14px; background: #f7f8fa; border-radius: 8px; border: 1px solid var(--line-soft);">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <div style="font-size:14px; font-weight:600; color:var(--ink);">公开分享开关</div>
+            <div style="font-size:11.5px; color:var(--ink-soft); margin-top:2px;">关闭后，已发出的链接将立即失效</div>
+          </div>
+          <label class="switch-wrap">
+            <span class="switch">
+              <input type="checkbox" id="shareScheduleToggle" ${isEnabled ? 'checked' : ''} onchange="toggleScheduleShare(this.checked)">
+              <span class="switch-slider"></span>
+            </span>
+          </label>
+        </div>
+      </div>
+      <label>你的专属排单外链</label>
+      <div style="display:flex; gap:10px; margin-bottom:10px;">
+        <input type="text" id="shareScheduleLinkInput" value="${link}" readonly style="flex:1; font-size:12px;" />
+        <button class="action-btn" onclick="copyShareLink()">复制</button>
+      </div>
+      <p style="font-size:12px; color:var(--ink-soft); line-height:1.6; text-align:left;">
+        你可以将这段链接放在小红书、QQ等平台的个人简介里。<br>
+        <strong>单主点开后，只能看到带颜色标记的排单日期，不会看到订单详情。</strong>
+      </p>
+    `;
+    
+    const modalBody = document.querySelector('.modal-body');
+    if (modalBody) modalBody.innerHTML = toggleHtml;
+
+    // 每次打开弹窗时，顺手把最新数据传上去
+    await syncScheduleToCloud();
+
+  } catch (err) {
+    showSimpleAlert('错误', '生成链接失败：' + (err.message || '未知错误') + '<br><br>请确保你已经在 Supabase 运行了建表 SQL 语句。');
+  }
+}
+
+// 2. 同步排单数据到云端
+async function syncScheduleToCloud() {
+  if (!currentUser || !supabaseClient) return;
+  
+  // 提取脱敏数据（只提取未来待完成的）
+  const map = {};
+  const todos = getSortedTodos();
+  const today = fmtDateStr(new Date());
+  
+  todos.forEach(t => {
+    const date = t.deadline;
+    if (!date || date < today) return;
+    if (!map[date]) map[date] = { dl: 0, st: 0 };
+    if (t.isPlaceholder) map[date].st++;
+    else map[date].dl++;
+  });
+  
+  const payload = { data: map, enabled: true, updated_at: new Date().toISOString() };
+  const { error } = await supabaseClient.from('public_schedules').upsert({ user_id: currentUser.id, ...payload });
+  if (error) console.warn('同步排单数据失败', error);
+}
+
+// 3. 切换分享状态
+async function toggleScheduleShare(isEnabled) {
+  if (!currentUser) return;
+  const { error } = await supabaseClient.from('public_schedules').update({ enabled: isEnabled }).eq('user_id', currentUser.id);
+  if (!error) {
+    showToast(isEnabled ? '✅ 分享已开启' : '⚠️ 分享已关闭，旧链接已失效', 2000);
+  }
+}
+
+// 4. 复制链接
+function copyShareLink() {
+  const input = $('shareScheduleLinkInput');
+  if (!input) return;
+  input.select();
+  document.execCommand('copy');
+  showToast('✅ 链接已复制，快去发给单主吧！', 2000);
+}
+
+// 5. 访客模式启动检测（在 initApp 前拦截）
+async function checkGuestMode() {
+  const params = new URLSearchParams(window.location.search);
+  const shareId = params.get('share');
+  if (!shareId) return false;
+  
+  // 隐藏主程序，显示访客容器
+  document.querySelector('.app').style.display = 'none';
+  document.body.insertAdjacentHTML('beforeend', `
+    <div id="guestApp">
+      <div class="guest-header">
+        <div class="guest-title">排单日历</div>
+        <div class="guest-sub">实时同步 · 欢迎约稿</div>
+      </div>
+      <div class="guest-sched-panel">
+        <div class="guest-legend">
+          <div class="guest-legend-item"><span class="guest-legend-dot is-deadline"></span> 截稿</div>
+          <div class="guest-legend-item"><span class="guest-legend-dot is-placeholder"></span> 占位</div>
+        </div>
+        <div id="guestSchedContent" style="text-align:center; padding: 40px; color: #999;">
+          正在加载日历...
+        </div>
+      </div>
+    </div>
+  `);
+  
+  initCloud();
+  try {
+    const { data, error } = await supabaseClient.from('public_schedules').select('data').eq('user_id', shareId).eq('enabled', true).maybeSingle();
+    
+    const container = $('guestSchedContent');
+    if (error || !data || !data.data) {
+      container.innerHTML = '该用户暂未公开排单信息，或链接已失效。';
+      return true;
+    }
+    
+    renderGuestSchedule(data.data);
+  } catch (err) {
+    $('guestSchedContent').innerHTML = '网络异常，加载失败。';
+  }
+  return true;
+}
+
+// 6. 渲染极简日历
+function renderGuestSchedule(dataMap) {
+  const container = $('guestSchedContent');
+  const now = new Date();
+  let html = '';
+  
+  // 简易渲染未来3个月的日历
+  for (let i = 0; i < 3; i++) {
+    const curY = now.getFullYear();
+    const curM = now.getMonth() + i;
+    const firstDay = new Date(curY, curM, 1);
+    let startWd = firstDay.getDay();
+    startWd = startWd === 0 ? 6 : startWd - 1;
+    const daysInMonth = new Date(curY, curM + 1, 0).getDate();
+    
+    html += `<div style="margin-bottom: 24px;">`;
+    html += `<div style="font-weight:700; font-size:16px; margin-bottom:12px; color:#111;">${firstDay.getFullYear()}年 ${firstDay.getMonth()+1}月</div>`;
+    html += `<div style="display:grid; grid-template-columns:repeat(7,1fr); gap:4px; text-align:center; font-size:11px; color:#888; margin-bottom:6px;">`;
+    ['一','二','三','四','五','六','日'].forEach(d => html += `<div>${d}</div>`);
+    html += `</div>`;
+    html += `<div style="display:grid; grid-template-columns:repeat(7,1fr); gap:4px;">`;
+    
+    for (let e = 0; e < startWd; e++) html += `<div></div>`;
+    
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateStr = firstDay.getFullYear() + '-' + String(firstDay.getMonth()+1).padStart(2,'0') + '-' + String(d).padStart(2,'0');
+      const info = dataMap[dateStr];
+      const total = info ? (info.dl + info.st) : 0;
+      
+      let dotHtml = '';
+      if (info) {
+        if (info.dl && info.st) dotHtml = `<div style="display:flex; gap:2px; justify-content:center; margin-top:2px;"><span style="width:4px;height:4px;background:#e74c3c;border-radius:50%;"></span><span style="width:4px;height:4px;background:#2b7fff;border-radius:50%;"></span></div>`;
+        else if (info.dl) dotHtml = `<div style="display:flex; justify-content:center; margin-top:2px;"><span style="width:4px;height:4px;background:#e74c3c;border-radius:50%;"></span></div>`;
+        else if (info.st) dotHtml = `<div style="display:flex; justify-content:center; margin-top:2px;"><span style="width:4px;height:4px;background:#2b7fff;border-radius:50%;"></span></div>`;
+      }
+
+      html += `
+        <div style="position:relative; aspect-ratio:1; display:flex; flex-direction:column; align-items:center; justify-content:center; border:1px solid #f0f0f0; border-radius:8px; background:${total>0 ? '#fbfcfd' : '#fff'};">
+          ${total > 1 ? `<span style="position:absolute; top:2px; right:2px; background:#111; color:#fff; font-size:9px; padding:0 4px; border-radius:8px; font-weight:bold;">${total}</span>` : ''}
+          <span style="font-size:13px; font-weight:${total>0?'700':'400'}; color:${total>0?'#111':'#aaa'};">${d}</span>
+          ${dotHtml}
+        </div>
+      `;
+    }
+    html += `</div></div>`;
+  }
+  
+  container.innerHTML = html;
+}
+
+// 自动拦截启动
+if (window.location.search.indexOf('?share=') > -1) {
+  window.addEventListener('load', () => {
+    checkGuestMode().catch(e => console.error(e));
+  });
 }
