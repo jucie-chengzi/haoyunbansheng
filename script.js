@@ -15719,28 +15719,14 @@ function onSetPlatformChange() {
   const v = sel.value;
 
   if (v === PLATFORM_ADD_VALUE) {
+    // 1. 先把下拉框恢复到原来的默认值，不然界面上一直显示“+ 添加平台”
     const list = getPlatformsClean();
     const def = getDefaultPlatform();
     if (list.indexOf(def) > -1) sel.value = def;
     else if (list.length) sel.value = list[0];
-    
-    // ★ 改为直接弹出输入框，避免管理弹窗无响应
-    const newName = prompt('请输入新接单平台的名称：');
-    if (newName && newName.trim()) {
-      const cleanName = newName.trim();
-      if (list.indexOf(cleanName) === -1) {
-        list.push(cleanName);
-        setPlatforms(list);
-        setDefaultPlatform(cleanName);
-        renderSetPlatformSelect();
-        syncPlatformsToMain(cleanName);
-        if (typeof renderMasterPlatformSelect === 'function') renderMasterPlatformSelect();
-        showToast('✅ 新平台已添加', 2000);
-      } else {
-        alert('该平台已存在');
-        sel.value = cleanName;
-      }
-    }
+
+    // 2. 弹出自定义输入框
+    openAddPlatformModal();
     return;
   }
 
@@ -15749,6 +15735,54 @@ function onSetPlatformChange() {
   if (typeof renderMasterPlatformSelect === 'function') {
     renderMasterPlatformSelect();
   }
+}
+
+// ★ 新增：添加平台弹窗
+function openAddPlatformModal() {
+  $('modalRoot').innerHTML = `
+    <div class="modal-overlay" onclick="if(event.target===this)closeModal()">
+      <div class="modal" onclick="event.stopPropagation()">
+        <div class="modal-head">
+          <h3>添加接单平台</h3>
+          <button class="icon-btn" onclick="closeModal()">×</button>
+        </div>
+        <div class="modal-body">
+          <label>平台名称</label>
+          <input id="newPlatformName" placeholder="如：小红书 / 闲鱼 / 微博" maxlength="20" />
+          <div class="actions" style="justify-content:flex-end;margin-top:18px;">
+            <button class="action-btn ghost" onclick="closeModal()">取消</button>
+            <button class="action-btn" onclick="saveNewPlatform()">保存</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  setTimeout(() => { const el = $('newPlatformName'); if (el) el.focus(); }, 50);
+}
+
+// ★ 新增：保存新平台
+function saveNewPlatform() {
+  const name = ($('newPlatformName') ? $('newPlatformName').value : '').trim();
+  if (!name) { showSimpleAlert('提示', '请输入平台名称。'); return; }
+
+  const list = getPlatformsClean();
+  if (list.indexOf(name) > -1) {
+    showSimpleAlert('提示', '该平台已存在，请勿重复添加。');
+    return;
+  }
+
+  list.push(name);
+  setPlatforms(list);
+  setDefaultPlatform(name); // 默认选中刚添加的平台
+  
+  closeModal();
+  
+  // 刷新 UI
+  renderSetPlatformSelect();
+  if ($('setPlatform')) $('setPlatform').value = name;
+  syncPlatformsToMain(name);
+  if (typeof renderMasterPlatformSelect === 'function') renderMasterPlatformSelect();
+  
+  showToast('✅ 新平台已添加', 2000);
 }
 
 function syncPlatformsToMain(preferred) {
